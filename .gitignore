@@ -1,0 +1,5 @@
+# Zig Cache directory
+.zig-cache/
+
+# Zig build output directory
+zig-out/
