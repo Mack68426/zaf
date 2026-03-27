@@ -3,13 +3,11 @@ const std = @import("std");
 const zigimg = @import("zigimg");
 const ZigImage = zigimg.Image;
 
-
 // BEGIN OF ZAF DEFINITIONS *********************
 pub const MAGIC = "ZAF1";
 pub const VERSION = 1;
 
-
-pub const ZifError = error {
+pub const ZifError = error{
     InvalidMagic,
     UnsupportedVersion,
     UnsupportedPixelFormat,
@@ -29,7 +27,7 @@ pub const Compression = enum(u8) {
     rle = 1,
 };
 
-pub const ZafHeader =  struct {
+pub const ZafHeader = struct {
     magic: [4]u8,
     version: u8,
     width: u32,
@@ -60,6 +58,68 @@ pub const ZafImage = struct {
 };
 // END OF ZAF DEFINITIONS *********************
 
+fn readExactCompat(reader: anytype, buf: []u8) !void {
+    if (comptime hasInterfaceField(@TypeOf(reader))) {
+        var r = reader;
+        try r.interface.readSliceAll(buf);
+    } else {
+        try reader.readNoEof(buf);
+    }
+}
+
+fn readByteCompat(reader: anytype) !u8 {
+    if (comptime hasInterfaceField(@TypeOf(reader))) {
+        var r = reader;
+        return try r.interface.takeByte();
+    }
+    return try reader.readByte();
+}
+
+fn readIntLeCompat(reader: anytype, comptime T: type) !T {
+    if (comptime hasInterfaceField(@TypeOf(reader))) {
+        var r = reader;
+        return try r.interface.takeInt(T, .little);
+    }
+    return try reader.readInt(T, .little);
+}
+
+fn writeAllCompat(writer: anytype, bytes: []const u8) !void {
+    if (comptime hasInterfaceField(@TypeOf(writer))) {
+        var w = writer;
+        try w.interface.writeAll(bytes);
+    } else {
+        try writer.writeAll(bytes);
+    }
+}
+
+fn writeByteCompat(writer: anytype, b: u8) !void {
+    if (comptime hasInterfaceField(@TypeOf(writer))) {
+        var w = writer;
+        try w.interface.writeByte(b);
+    } else {
+        try writer.writeByte(b);
+    }
+}
+
+fn writeIntLeCompat(writer: anytype, comptime T: type, value: T) !void {
+    if (comptime hasInterfaceField(@TypeOf(writer))) {
+        var w = writer;
+        try w.interface.writeInt(T, value, .little);
+    } else {
+        try writer.writeInt(T, value, .little);
+    }
+}
+
+fn hasInterfaceField(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct" => @hasField(T, "interface"),
+        .pointer => |p| switch (@typeInfo(p.child)) {
+            .@"struct" => @hasField(p.child, "interface"),
+            else => false,
+        },
+        else => false,
+    };
+}
 
 // BEGIN OF ZAF ENCODING *********************
 pub fn encode(writer: anytype, image: ZafImage) !void {
@@ -75,64 +135,94 @@ pub fn encode(writer: anytype, image: ZafImage) !void {
     if (image.data.len != expected_len) {
         return error.CorruptData;
     }
-    
+
     // 1. Write the header
-    try writer.interface.writeAll(MAGIC);
-    try writer.interface.writeByte(VERSION);
-    try writer.interface.writeByte(@intFromEnum(image.pixel_format));
-    try writer.interface.writeByte(@intFromEnum(Compression.none));
-    try writer.interface.writeByte(0); // Reserved byte for future use
+    try writeAllCompat(writer, MAGIC);
+    try writeByteCompat(writer, VERSION);
+    try writeByteCompat(writer, @intFromEnum(image.pixel_format));
+    try writeByteCompat(writer, @intFromEnum(Compression.none));
+    try writeByteCompat(writer, 0); // Reserved byte for future use
 
     // Write the data info
-    try writer.interface.writeInt(u32, image.width);
-    try writer.interface.writeInt(u32, image.height);
+    try writeIntLeCompat(writer, u32, image.width);
+    try writeIntLeCompat(writer, u32, image.height);
 
-    try writer.interface.writeAll(image.data);
+    try writeAllCompat(writer, image.data);
 }
 // END OF ZAF ENCODING *********************
 
 // BEGIN OF ZAF DECODING *********************
-const DecodeImage = struct{ 
-    header: ZafHeader, 
-    image: ZafImage
-};
+const DecodeImage = struct { header: ZafHeader, image: ZafImage };
 
 pub fn decode(reader: anytype, allocator: std.mem.Allocator) !ZafImage {
     // Verify the magic number
     var magic: [4]u8 = undefined;
-    try reader.interface.readAlloc(allocator, &magic.len);
-    if (!std.mem.eql(u8, magic, MAGIC)) {
+    readExactCompat(reader, &magic) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
+    if (!std.mem.eql(u8, magic[0..], MAGIC)) {
         return error.InvalidMagic;
     }
 
     // Verify the version
-    const version: u8 = try reader.interface.readByte();
+    const version: u8 = readByteCompat(reader) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
     if (version != VERSION) {
         return error.UnsupportedVersion;
     }
 
-    // Read the width and height
-    // const width: u32 = try reader.interface.readAlloc(allocator, 4)[0];
-    // const height: u32 = try reader.interface.readAlloc(allocator, 4)[0];
-    // const pixel_type: PixelFormat = @enumFromInt(try reader.interface.readAlloc(allocator, 1)[0]);
-    // const compression: Compression = @enumFromInt(try reader.interface.readAlloc(allocator, 1)[0]);
+    const pixel_type_raw = readByteCompat(reader) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
+    const pixel_type: PixelFormat = switch (pixel_type_raw) {
+        @intFromEnum(PixelFormat.rgba32) => .rgba32,
+        else => return error.UnsupportedPixelFormat,
+    };
 
-    const width: u32 = try reader.interface.readInt(u32);
-    const height: u32 = try reader.interface.readInt(u32);
-    const pixel_type: PixelFormat = @enumFromInt(try reader.interface.readByte());
-    const compression: Compression = @enumFromInt(try reader.interface.readByte());
+    const compression_raw = readByteCompat(reader) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
+    const compression: Compression = switch (compression_raw) {
+        @intFromEnum(Compression.none) => .none,
+        @intFromEnum(Compression.rle) => .rle,
+        else => return error.UnsupportedCompression,
+    };
+
+    _ = readByteCompat(reader) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    }; // reserved
+
+    const width: u32 = readIntLeCompat(reader, u32) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
+    const height: u32 = readIntLeCompat(reader, u32) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
+
+    if (width == 0 or height == 0) {
+        return error.InvalidDimensions;
+    }
 
     if (compression != .none) {
         return error.UnsupportedCompression;
     }
 
-
-    const channels = @intFromEnum(pixel_type);
-    const pixel_count = @as(usize, width) * @as(usize, height) * channels;
-    const pixels = try allocator.alloc(u8, pixel_count); 
-
-    try reader.interface.readAlloc(allocator, pixels.len);
+    const pixel_count = try ZafImage.expectedDataLen(width, height, pixel_type);
+    const pixels = try allocator.alloc(u8, pixel_count);
     errdefer allocator.free(pixels);
+
+    readExactCompat(reader, pixels) catch |err| switch (err) {
+        error.EndOfStream => return error.UnexpectedEof,
+        else => return err,
+    };
 
     // const header = ZafHeader{
     //     .magic = MAGIC,
@@ -168,8 +258,75 @@ pub fn decode(reader: anytype, allocator: std.mem.Allocator) !ZafImage {
 
 pub fn png_to_zaf(file_path: []const u8) !void {
     const allocator = std.heap.smp_allocator;
-    var buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var img = try ZigImage.fromFilePath(allocator, file_path, buffer[0..]);
-    defer img.deinit();
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var img = try ZigImage.fromFilePath(allocator, file_path, read_buffer[0..]);
+    defer img.deinit(allocator);
 
+    if (img.pixelFormat() != .rgba32) {
+        try img.convert(allocator, .rgba32);
+    }
+
+    if (img.width > std.math.maxInt(u32) or img.height > std.math.maxInt(u32)) {
+        return error.SizeOverflow;
+    }
+
+    const ext = std.fs.path.extension(file_path);
+    const output_stem = file_path[0 .. file_path.len - ext.len];
+    const out_path = try std.fmt.allocPrint(allocator, "{s}.zaf", .{output_stem});
+    defer allocator.free(out_path);
+
+    const out_data = try allocator.dupe(u8, img.rawBytes());
+    var out_image = ZafImage{
+        .width = @intCast(img.width),
+        .height = @intCast(img.height),
+        .pixel_format = .rgba32,
+        .data = out_data,
+        .allocator = allocator,
+    };
+    defer out_image.deinit();
+
+    const out_file = try std.fs.cwd().createFile(out_path, .{ .truncate = true });
+    defer out_file.close();
+
+    var write_buffer: [4096]u8 = undefined;
+    var writer = out_file.writer(&write_buffer);
+    try encode(writer, out_image);
+    try writer.interface.flush();
+
+    std.debug.print("Wrote {s}\n", .{out_path});
+}
+
+test "roundtrip rgba32 2x2" {
+    const allocator = std.testing.allocator;
+    const input_bytes = [_]u8{
+        255, 0,   0,   255,
+        0,   255, 0,   255,
+        0,   0,   255, 255,
+        255, 255, 255, 255,
+    };
+
+    const owned = try allocator.dupe(u8, &input_bytes);
+    var image = ZafImage{
+        .width = 2,
+        .height = 2,
+        .pixel_format = .rgba32,
+        .data = owned,
+        .allocator = allocator,
+    };
+    defer image.deinit();
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(allocator);
+
+    var writer = out.writer(allocator);
+    try encode(&writer, image);
+
+    var fbs = std.io.fixedBufferStream(out.items);
+    var decoded = try decode(fbs.reader(), allocator);
+    defer decoded.deinit();
+
+    try std.testing.expectEqual(@as(u32, 2), decoded.width);
+    try std.testing.expectEqual(@as(u32, 2), decoded.height);
+    try std.testing.expectEqual(PixelFormat.rgba32, decoded.pixel_format);
+    try std.testing.expectEqualSlices(u8, &input_bytes, decoded.data);
 }
