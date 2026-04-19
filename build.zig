@@ -20,9 +20,9 @@ pub fn build(b: *std.Build) void {
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`
     // in this directory.
-    
-    // const zignal = b.dependency("zignal", .{ .target = target, .optimize = optimize});
+
     const zigimg = b.dependency("zigimg", .{ .target = target, .optimize = optimize});
+    const clap = b.dependency("clap", .{ .target = target, .optimize = optimize}); 
     // This creates a module, which represents a collection of source files alongside
     // some compilation options, such as optimization mode and linked system libraries.
     // Zig modules are the preferred way of making Zig code available to consumers.
@@ -43,8 +43,10 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
+    // Add modules from dependencies as imports to our module. This allows us to import
     // mod.addImport("zignal", zignal.module("zignal"));
     mod.addImport("zigimg", zigimg.module("zigimg"));
+    mod.addImport("clap", clap.module("clap"));
 
     // Here we define an executable. An executable needs to have a root module
     // which needs to expose a `main` function. While we could add a main function
@@ -68,7 +70,7 @@ pub fn build(b: *std.Build) void {
             // b.createModule defines a new module just like b.addModule but,
             // unlike b.addModule, it does not expose the module to consumers of
             // this package, which is why in this case we don't have to give it a name.
-            .root_source_file = b.path("src/main.zig"),
+            .root_source_file = b.path("main.zig"),
             // Target and optimization levels must be explicitly wired in when
             // defining an executable or library (in the root module), and you
             // can also hardcode a specific target for an executable or library

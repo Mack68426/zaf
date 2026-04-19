@@ -25,22 +25,20 @@
     .fingerprint = 0x7e10aa1f1b33038f, // Changing this has security and trust implications.
     // Tracks the earliest Zig version that the package considers to be a
     // supported use case.
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.15.1",
     // This field is optional.
     // Each dependency must either provide a `url` and `hash`, or a `path`.
     // `zig build --fetch` can be used to fetch all dependencies of a package, recursively.
     // Once all dependencies are fetched, `zig build` no longer requires
     // internet connectivity.
     .dependencies = .{
-        // .zignal = .{
-        //     // .url = "git+https://github.com/arrufat/zignal#7e322c141f7f631a23a07b60c7394215c4018a37",
-        //     // .hash = "zignal-0.10.0-dev-OrZ3s5kSKAAXeSkJO-xMJCBG7QeSXdiB8vtiJzsaUuvP",
-        //     .url = "https://github.com/arrufat/zignal/archive/0.9.1.tar.gz",
-        //     .hash = "zignal-0.9.1-OrZ3s_DkJQB57FETICFzcUo7ox9P9IW2be7HsNHvWhi6",
-        // },
         .zigimg = .{
             .url = "git+https://github.com/zigimg/zigimg.git#7b98e82621fe302a9edc147df1191f4d1b7ff7a5",
             .hash = "zigimg-0.1.0-8_eo2qWHFwA-S24SH7x7NplPii0EbIQiUfDrimgA6rzN",
+        },
+        .clap = .{
+            .url = "git+https://github.com/Hejsil/zig-clap#fc1e5cc3f6d9d3001112385ee6256d694e959d2f",
+            .hash = "clap-0.11.0-oBajB7foAQC3Iyn4IVCkUdYaOVVng5IZkSncySTjNig1",
         },
     },
     .paths = .{
