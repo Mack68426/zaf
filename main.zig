@@ -18,10 +18,9 @@ fn ShowImageInfo(path: []const u8) !void {
     defer file.close();
 
     var buffer: [4096]u8 = undefined;
-    const f_reader: std.fs.File.Reader = file.reader(&buffer);
-    const reader = &f_reader.interface;
+    const reader = file.reader(&buffer);
     const allocator = std.heap.smp_allocator;
-    var decoded = try zaf.decode(reader, allocator);
+    var decoded = try zaf.decode(&reader, allocator);
     defer decoded.deinit();
 
     std.debug.print(
@@ -90,9 +89,3 @@ pub fn main() !void {
     
 }
 
-test "invalid magic" {
-    const bad = "NOPE";
-    var stream = std.io.fixedBufferStream(bad);
-
-    try std.testing.expectError(zaf.ZifError.InvalidMagic, zaf.decode(stream.reader(), std.testing.allocator));
-}

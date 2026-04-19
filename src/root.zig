@@ -58,26 +58,20 @@ pub const ZafImage = struct {
 };
 // END OF ZAF DEFINITIONS *********************
 
-fn readExactCompat(reader: anytype, buf: []u8) ![]u8 {
+fn readExactCompat(reader: anytype, buf: []u8) !void {
     const ReaderT = @TypeOf(reader);
     const t_info = @typeInfo(ReaderT);
-    var content: []u8 = undefined;
+
     if (comptime t_info == .pointer
         and @typeInfo(t_info.pointer.child) == .@"struct"
         and @hasField(t_info.pointer.child, "interface")) {
-        var r = reader.*;
-        content = try r.readSliceAll(buf);
+        var r = &reader.interface;
+        try r.readSliceAll(buf);
     } else if (comptime hasInterfaceField(ReaderT)) {
-        content = try reader.readSliceAll(buf);
+        try reader.interface.readSliceAll(buf);
     } else {
-        content = try reader.readNoEof(buf);
-    }
-
-    if (content.len != buf.len) {
-        return error.EndOfStream;
-    }
-
-    return content;
+        try reader.readNoEof(buf);
+    }   
 }
 
 fn readByteCompat(reader: anytype) !u8 {
@@ -87,11 +81,11 @@ fn readByteCompat(reader: anytype) !u8 {
     if (comptime t_info == .pointer
         and @typeInfo(t_info.pointer.child) == .@"struct"
         and @hasField(t_info.pointer.child, "interface")) {
-        var r = reader.*;
-        return try r.interface.takeByte();
+        var r = &reader.interface;
+        return try r.takeByte();
     } else if (comptime hasInterfaceField(ReaderT)) {
-        var r = reader;
-        return try r.interface.takeByte();
+        var r = &reader.interface;
+        return try r.takeByte();
     }
     return try reader.readByte();
 }
@@ -103,11 +97,11 @@ fn readIntLeCompat(reader: anytype, comptime T: type) !T {
     if (comptime t_info == .pointer
         and @typeInfo(t_info.pointer.child) == .@"struct"
         and @hasField(t_info.pointer.child, "interface")) {
-        var r = reader.*;
-        return try r.interface.takeByte();
+        var r = &reader.interface;
+        return try r.takeByte();
     } else if (comptime hasInterfaceField(ReaderT)) {
-        var r = reader;
-        return try r.interface.takeInt(T, .little);
+        var r = &reader.interface;
+        return try r.takeInt(T, .little);
     }
     return try reader.readInt(T, .little);
 }
@@ -219,8 +213,8 @@ pub fn decode(reader: anytype, allocator: std.mem.Allocator) !ZafImage {
         error.EndOfStream => return error.UnexpectedEof,
         else => return err,
     };
-    std.debug.print("Local Magic: \"{s}\"\n", .{magic});
-    std.debug.print("Global Magic: \"{s}\"\n", .{MAGIC});
+    std.debug.print("magic: \"{s}\"\n", .{magic});
+    std.debug.print("MAGIC: \"{s}\"\n", .{MAGIC});
 
     if (!std.mem.eql(u8, &magic, MAGIC)) {
         return error.InvalidMagic;
@@ -390,4 +384,24 @@ test "roundtrip rgba32 2x2" {
     try std.testing.expectEqual(@as(u32, 2), decoded.height);
     try std.testing.expectEqual(PixelFormat.rgba32, decoded.pixel_format);
     try std.testing.expectEqualSlices(u8, &input_bytes, decoded.data);
+}
+
+
+test "invalid magic" {
+    const bad = "NOPE";
+    var stream = std.io.fixedBufferStream(bad);
+    try std.testing.expectError(ZifError.InvalidMagic, decode(stream.reader(), std.testing.allocator));
+}
+
+test "empty magic" {
+    const empty = "";
+    var stream = std.io.fixedBufferStream(empty);
+
+    try std.testing.expectError(ZifError.InvalidMagic, decode(stream.reader(), std.testing.allocator));
+}
+
+test "valid magic" {
+    const valid = "ZAF1";
+    var stream = std.io.fixedBufferStream(valid);
+    try std.testing.expectError(ZifError.UnexpectedEof, decode(stream.reader(), std.testing.allocator));
 }
