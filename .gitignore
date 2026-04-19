@@ -1,9 +1,12 @@
+# IDE or editor settings
+.vscode/
+
 # Zig Cache directory
 .zig-cache/
 
 # Zig build output directory
 zig-out/
-
+zig-pkg/
 
 # static files
 public/
