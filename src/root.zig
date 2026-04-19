@@ -58,83 +58,64 @@ pub const ZafImage = struct {
 };
 // END OF ZAF DEFINITIONS *********************
 
-fn readExactCompat(reader: anytype, buf: []u8) !void {
-    const ReaderT = @TypeOf(reader);
-    const t_info = @typeInfo(ReaderT);
 
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var r = &reader.interface;
-        try r.readSliceAll(buf);
-    } else if (comptime hasInterfaceField(ReaderT)) {
+fn hasMethod(comptime T: type, comptime name: []const u8) bool {
+    const BaseT = switch (@typeInfo(T)) {
+        .pointer => |p| p.child,
+        else => T,
+    };
+    return switch (@typeInfo(BaseT)) {
+        .@"struct", .@"union", .@"enum" => @hasDecl(BaseT, name),
+        else => false,
+    };
+}
+
+fn readExactCompat(reader: anytype, buf: []u8) !void {
+    const T = @TypeOf(reader);
+    if (comptime hasInterfaceField(T)) {
         try reader.interface.readSliceAll(buf);
+    } else if (comptime hasMethod(T, "readSliceAll")) {
+        try reader.readSliceAll(buf);
     } else {
         try reader.readNoEof(buf);
     }   
 }
 
 fn readByteCompat(reader: anytype) !u8 {
-    const ReaderT = @TypeOf(reader);
-    const t_info = @typeInfo(ReaderT);
-
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var r = &reader.interface;
-        return try r.takeByte();
-    } else if (comptime hasInterfaceField(ReaderT)) {
-        var r = &reader.interface;
-        return try r.takeByte();
+    const T = @TypeOf(reader);
+    if (comptime hasInterfaceField(T)) {
+        return try reader.interface.takeByte();
+    } else if (comptime hasMethod(T, "takeByte")) {
+        return try reader.takeByte();
+    } else {
+        return try reader.readByte();
     }
-    return try reader.readByte();
 }
 
 fn readIntLeCompat(reader: anytype, comptime T: type) !T {
     const ReaderT = @TypeOf(reader);
-    const t_info = @typeInfo(ReaderT);
-
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var r = &reader.interface;
-        return try r.takeByte();
-    } else if (comptime hasInterfaceField(ReaderT)) {
-        var r = &reader.interface;
-        return try r.takeInt(T, .little);
+    if (comptime hasInterfaceField(ReaderT)) {
+        return try reader.interface.takeInt(T, .little);
+    } else if (comptime hasMethod(ReaderT, "takeInt")) {
+        return try reader.takeInt(T, .little);
+    } else {
+        return try reader.readInt(T, .little);
     }
-    return try reader.readInt(T, .little);
 }
 
 fn writeAllCompat(writer: anytype, bytes: []const u8) !void {
-    const WriterT = @TypeOf(writer);
-    const t_info = @typeInfo(WriterT);
-
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var w = writer.*;
-        return try w.interface.writeAll(bytes);
-    } else if (comptime hasInterfaceField(WriterT)) {
-        var w = writer;
-        try w.interface.writeAll(bytes);
+    const T = @TypeOf(writer);
+    if (comptime hasInterfaceField(T)) {
+        try writer.interface.writeAll(bytes);
     } else {
         try writer.writeAll(bytes);
     }
 }
 
 fn writeByteCompat(writer: anytype, b: u8) !void {
-    const WriterT = @TypeOf(writer);
-    const t_info = @typeInfo(WriterT);
-
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var w = writer.*;
-        return try w.interface.writeByte(b);
-    } else if (comptime hasInterfaceField(WriterT)) {
-        var w = writer;
-        try w.interface.writeByte(b);
+    const T = @TypeOf(writer);
+    if (comptime hasInterfaceField(T)) {
+        try writer.interface.writeByte(b);
     } else {
         try writer.writeByte(b);
     }
@@ -142,16 +123,8 @@ fn writeByteCompat(writer: anytype, b: u8) !void {
 
 fn writeIntLeCompat(writer: anytype, comptime T: type, value: T) !void {
     const WriterT = @TypeOf(writer);
-    const t_info = @typeInfo(WriterT);
-
-    if (comptime t_info == .pointer
-        and @typeInfo(t_info.pointer.child) == .@"struct"
-        and @hasField(t_info.pointer.child, "interface")) {
-        var w = writer.*;
-        return try w.interface.writeInt(T, value, .little);
-    } else if (comptime hasInterfaceField(WriterT)) {
-        var w = writer;
-        try w.interface.writeInt(T, value, .little);
+    if (comptime hasInterfaceField(WriterT)) {
+        try writer.interface.writeInt(T, value, .little);
     } else {
         try writer.writeInt(T, value, .little);
     }
@@ -213,8 +186,8 @@ pub fn decode(reader: anytype, allocator: std.mem.Allocator) !ZafImage {
         error.EndOfStream => return error.UnexpectedEof,
         else => return err,
     };
-    std.debug.print("magic: \"{s}\"\n", .{magic});
-    std.debug.print("MAGIC: \"{s}\"\n", .{MAGIC});
+    // std.debug.print("magic: \"{s}\"\n", .{magic});
+    // std.debug.print("MAGIC: \"{s}\"\n", .{MAGIC});
 
     if (!std.mem.eql(u8, &magic, MAGIC)) {
         return error.InvalidMagic;
@@ -344,11 +317,19 @@ pub fn png_to_zaf(file_path: []const u8) !void {
     defer out_file.close();
 
     var write_buffer: [4096]u8 = undefined;
-    var writer = out_file.writer(&write_buffer);
-    try encode(&writer, out_image);
-    try writer.interface.flush();
+    var file_writer = out_file.writer(&write_buffer);
+    const writer: *std.Io.Writer = &file_writer.interface;
+    try encode(writer, out_image);
+    try writer.flush();
 
     std.debug.print("Wrote {s}\n", .{out_path});
+}
+
+pub fn PreviewImage(file_path: []const u8) !void {
+    const allocator = std.heap.smp_allocator;
+    var image = try ZigImage.create(allocator, 1920, 1080, .rgba32);
+    defer image.deinit(allocator);
+    _ = file_path;
 }
 
 test "roundtrip rgba32 2x2" {
@@ -397,7 +378,7 @@ test "empty magic" {
     const empty = "";
     var stream = std.io.fixedBufferStream(empty);
 
-    try std.testing.expectError(ZifError.InvalidMagic, decode(stream.reader(), std.testing.allocator));
+    try std.testing.expectError(ZifError.UnexpectedEof, decode(stream.reader(), std.testing.allocator));
 }
 
 test "valid magic" {

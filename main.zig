@@ -18,16 +18,17 @@ fn ShowImageInfo(path: []const u8) !void {
     defer file.close();
 
     var buffer: [4096]u8 = undefined;
-    const reader = file.reader(&buffer);
     const allocator = std.heap.smp_allocator;
-    var decoded = try zaf.decode(&reader, allocator);
+    var file_reader = file.reader(&buffer);
+    const reader: *std.Io.Reader = &file_reader.interface;
+    var decoded = try zaf.decode(reader, allocator);
     defer decoded.deinit();
 
     std.debug.print(
         "Image Information:\n" ++
-            "  Dimensions: {d}x{d}\n" ++
+            "  Dimensions: {}x{}\n" ++
             "  Pixel Format: {s}\n" ++
-            "  Data Size: {d} bytes\n",
+            "  Data Size: {} bytes\n",
         .{ decoded.width, decoded.height, @tagName(decoded.pixel_format), decoded.data.len },
     );
 }
