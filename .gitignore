@@ -3,3 +3,7 @@
 
 # Zig build output directory
 zig-out/
+
+
+# static files
+public/
