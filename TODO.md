@@ -1,0 +1,1 @@
+TODO: Implement ZAF image preview functionality on web and desktop platforms. This will allow users to quickly view ZAF images without needing to convert them first. The preview should support basic features like zooming and panning, and should be optimized for performance to handle large images efficiently.
