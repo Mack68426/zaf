@@ -1,7 +1,9 @@
 //! By convention, root.zig is the root source file when making a library.
 const std = @import("std");
-const zigimg = @import("zigimg");
-const ZigImage = zigimg.Image;
+// const zigimg = @import("zigimg");
+// const ZigImage = zigimg.Image;
+const zignal = @import("zignal");
+const Image = @import("zignal").Image;
 
 // BEGIN OF ZAF DEFINITIONS *********************
 pub const MAGIC: []const u8 = "ZAF1";
@@ -284,40 +286,38 @@ pub fn decode(reader: anytype, allocator: std.mem.Allocator) !ZafImage {
 }
 // END OF ZAF DECODING ***********************
 
-pub fn png_to_zaf(file_path: []const u8) !void {
+pub fn png_to_zaf(io: std.Io, file_path: []const u8, output_path: ?[]const u8) !void {
+    // 1. Open the input PNG file
     const allocator = std.heap.smp_allocator;
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var img = try ZigImage.fromFilePath(allocator, file_path, read_buffer[0..]);
+    var img: Image(zignal.Rgba(u8)) = try .load(io, allocator, file_path);
     defer img.deinit(allocator);
 
-    if (img.pixelFormat() != .rgba32) {
-        try img.convert(allocator, .rgba32);
-    }
-
-    if (img.width > std.math.maxInt(u32) or img.height > std.math.maxInt(u32)) {
-        return error.SizeOverflow;
-    }
-
+    // 1.1 Determine the output path
     const ext = std.fs.path.extension(file_path);
     const output_stem = file_path[0 .. file_path.len - ext.len];
-    const out_path = try std.fmt.allocPrint(allocator, "{s}.zaf", .{output_stem});
+    const out_path = if (output_path != null and std.mem.endsWith(u8, output_path.?, ".zaf"))
+        output_path.?
+    else
+        try std.fmt.allocPrint(allocator, "{s}.zaf", .{output_stem});
     defer allocator.free(out_path);
 
-    const out_data = try allocator.dupe(u8, img.rawBytes());
+    // 1.2 Convert the image data to a byte slice
+    const out_data = try allocator.dupe(u8, img.asBytes());
     var out_image = ZafImage{
-        .width = @intCast(img.width),
-        .height = @intCast(img.height),
+        .width = @intCast(img.rows),
+        .height = @intCast(img.cols),
         .pixel_format = .rgba32,
         .data = out_data,
         .allocator = allocator,
     };
     defer out_image.deinit();
 
-    const out_file = try std.fs.cwd().createFile(out_path, .{ .truncate = true });
-    defer out_file.close();
+    // 2. Create the output ZAF file
+    const out_file = try std.Io.Dir.cwd().createFile(io, out_path, .{ .truncate = true });
+    defer out_file.close(io);
 
     var write_buffer: [4096]u8 = undefined;
-    var file_writer = out_file.writer(&write_buffer);
+    var file_writer = out_file.writer(io, &write_buffer);
     const writer: *std.Io.Writer = &file_writer.interface;
     try encode(writer, out_image);
     try writer.flush();
@@ -325,12 +325,10 @@ pub fn png_to_zaf(file_path: []const u8) !void {
     std.debug.print("Wrote {s}\n", .{out_path});
 }
 
-pub fn PreviewImage(file_path: []const u8) !void {
-    const allocator = std.heap.smp_allocator;
-    var image = try ZigImage.create(allocator, 1920, 1080, .rgba32);
-    defer image.deinit(allocator);
-    _ = file_path;
-}
+
+// pub fn PreviewZafImage(file_path: []const u8) !void {
+    
+// }
 
 test "roundtrip rgba32 2x2" {
     const allocator = std.testing.allocator;

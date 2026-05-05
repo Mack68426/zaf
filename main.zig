@@ -13,14 +13,13 @@ fn ShowUsage() void {
     );
 }
 
-fn ShowImageInfo(path: []const u8) !void {
-    const file = try std.fs.cwd().openFile(path, .{});
-    defer file.close();
-
-    var buffer: [4096]u8 = undefined;
-    const allocator = std.heap.smp_allocator;
-    var file_reader = file.reader(&buffer);
-    const reader: *std.Io.Reader = &file_reader.interface;
+fn ShowImageInfo(io: std.Io, path: []const u8) !void {
+    const file = try std.Io.Dir.cwd().openFile( io, path, .{ .mode = .read_only });
+    
+    var buffer: [4096]u8 = undefined; // Temporary buffer for file reading
+    const allocator = std.heap.smp_allocator; // Use a general-purpose allocator for decoding
+    var file_reader = file.reader(io, &buffer); // A reader that reads from the file into the buffer
+    const reader: *std.Io.Reader = &file_reader.interface; // Use the interface of the file reader for decoding
     var decoded = try zaf.decode(reader, allocator);
     defer decoded.deinit();
 
@@ -33,14 +32,11 @@ fn ShowImageInfo(path: []const u8) !void {
     );
 }
 
-pub fn main() !void {
+pub fn main(init: std.process.Init) !void {
     // Initialize a general-purpose allocator for the entire program
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
-
+    const alocator = init.gpa;
     // Obetain command-line arguments
-    var args = try std.process.argsWithAllocator(allocator);
+    var args = try init.minimal.args.iterateAllocator(alocator);
     defer args.deinit();
 
     if ( !args.skip() ) {
@@ -67,7 +63,7 @@ pub fn main() !void {
                     return;
                 };
                 
-                try ShowImageInfo(input_path);
+                try ShowImageInfo(init.io, input_path);
             } else if (std.mem.eql(u8, subCommand, "png2zaf")) {
                 const input_path = args.next() orelse {
                     std.debug.print("Error: Missing input file path\n", .{});
@@ -76,7 +72,7 @@ pub fn main() !void {
                 
                 // std.debug.print("Implemention is in progress...\n", .{});
                 std.debug.print("Converting {s} to ZAF format...\n", .{input_path});
-                try zaf.png_to_zaf(input_path);
+                try zaf.png_to_zaf(init.io, input_path, "test.zaf");
             } else {
                 std.debug.print("Error: Unknown subcommand '{s}'\n", .{subCommand});
                 ShowUsage();

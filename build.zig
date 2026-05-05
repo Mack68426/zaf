@@ -22,7 +22,8 @@ pub fn build(b: *std.Build) void {
     // in this directory.
 
     const zigimg = b.dependency("zigimg", .{ .target = target, .optimize = optimize});
-    const clap = b.dependency("clap", .{ .target = target, .optimize = optimize}); 
+    const zignal = b.dependency("zignal", .{ .target = target, .optimize = optimize});
+    // const clap = b.dependency("clap", .{ .target = target, .optimize = optimize}); 
     // This creates a module, which represents a collection of source files alongside
     // some compilation options, such as optimization mode and linked system libraries.
     // Zig modules are the preferred way of making Zig code available to consumers.
@@ -46,7 +47,8 @@ pub fn build(b: *std.Build) void {
     // Add modules from dependencies as imports to our module. This allows us to import
     // mod.addImport("zignal", zignal.module("zignal"));
     mod.addImport("zigimg", zigimg.module("zigimg"));
-    mod.addImport("clap", clap.module("clap"));
+    mod.addImport("zignal", zignal.module("zignal"));
+    // mod.addImport("clap", clap.module("clap"));
 
     // Here we define an executable. An executable needs to have a root module
     // which needs to expose a `main` function. While we could add a main function
